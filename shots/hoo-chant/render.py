@@ -74,35 +74,28 @@ elif step == "generate":
             return r.json()["file_urls"][0]
 
     image_url = upload(temp/"starter.jpg", "image/jpeg")
-    guide_url = None
-    try:
-        speech = client.submit_async("minimax-speech",text=scene["line"],model="speech-2.8-hd",voice_id="female-shaonv",language_boost="Chinese",emotion="happy",speed=1.0,vol=1,pitch=1,format="mp3",sample_rate=44100)
-        (output_dir/"speech-id.txt").write_text(speech.request_id)
-        result = speech.wait(timeout=240,interval=2)
-        raw = temp/"speech.mp3"
-        for url in urls(result.get("output",result)):
-            r = requests.get(url,timeout=60)
-            if r.ok and len(r.content)>1200:
-                raw.write_bytes(r.content)
-                break
-        if not raw.is_file():
-            raise ValueError("Missing voice")
-        length=float(subprocess.check_output(["ffprobe","-v","error","-show_entries","format=duration","-of","default=nw=1:nk=1",str(raw)]))
-        ratio=max(1.0,(length+.05)/5.0)
-        ref=output_dir/"voice.mp3"
-        subprocess.run(["ffmpeg","-v","error","-y","-i",str(raw),"-af",f"atempo={ratio:.5f},adelay=300:all=1,apad","-t","6","-ar","44100","-ac","1","-c:a","libmp3lame","-b:a","160k",str(ref)],check=True)
-        guide_url=upload(ref,"audio/mpeg")
-        print("Dialogue track is ready.",flush=True)
-    except Exception as error:
-        print("Using native dialogue performance.", type(error).__name__,flush=True)
-    args=dict(image=image_url,prompt=scene["prompt"],duration=6,resolution="720P",aspect_ratio="1:1",audio=True,prompt_extend=False,watermark=False,
+    guide_path=Path("previous-chant")/"voice.mp3"
+    guide_url=upload(guide_path,"audio/mpeg")
+    (output_dir/"voice.mp3").write_bytes(guide_path.read_bytes())
+    args=dict(reference_images=[image_url],prompt="Use the supplied image as the complete character, prop and set reference. Match its square composition and preserve the red shoe and paper shrimp. Speech and mouth timing follow the provided audio exactly. First utterance at 0.38-0.85s, second at 1.92-2.38s, last at 3.49-4.35s. "+scene["prompt"],duration=6,resolution="720P",aspect_ratio="1:1",audio=True,prompt_extend=False,watermark=False,
               negative_prompt="extra arms, hidden mouth, lips still while speaking, off-screen narrator, gibberish, repeated line, extra speech, music over voice, another character, human figure, text or captions, zoom, changing props")
     if guide_url:
         args["audio_url"]=guide_url
     shot=client.submit_async("wan3.0-video",**args)
     (output_dir/"shot-id.txt").write_text(shot.request_id)
     print("Animation accepted.",flush=True)
-    result=shot.wait(timeout=1500,interval=5)
+    try:
+        result=shot.wait(timeout=1500,interval=5)
+    except Exception as e:
+        detail=str(e).lower()
+        if not any(t in detail for t in ("cannot be combined", "not supported", "mutually exclusive")):
+            raise
+        args.pop("audio_url",None)
+        args.pop("reference_images",None)
+        args["image"]=image_url
+        job2=client.submit_async("wan3.0-video",**args)
+        (output_dir/"native-id.txt").write_text(job2.request_id)
+        result=job2.wait(timeout=1500,interval=5)
     for url in urls(result.get("output",result)):
         r=requests.get(url,timeout=120)
         if r.ok and r.content[4:8]==b"ftyp":
