@@ -1,0 +1,46 @@
+name: Speaking mascot reaction
+on:
+  push:
+    branches: ['render/hoo-paper-prawn-chant-20261129']
+    paths: ['.github/workflows/hoo-chant-render.yml']
+permissions:
+  contents: read
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check Segmind connection configuration
+        env:
+          SEGMIND_API_KEY: ${{ secrets.SEGMIND_API_KEY }}
+        run: test -n "$SEGMIND_API_KEY" || { echo "::error::SEGMIND_API_KEY unavailable"; exit 1; }
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -q 'segmind>=1.5.1' cryptography requests
+      - run: command -v ffmpeg || (sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg)
+      - id: receiver
+        run: python shots/hoo-chant/render.py open
+      - uses: actions/upload-artifact@v4
+        with:
+          name: receiver-${{ steps.receiver.outputs.public }}
+          path: ${{ runner.temp }}/receiver.txt
+          retention-days: 1
+      - name: Receive illustration
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python shots/hoo-chant/render.py receive
+      - name: Generate Mandarin chant and synchronized animation
+        env:
+          SEGMIND_API_KEY: ${{ secrets.SEGMIND_API_KEY }}
+        run: python shots/hoo-chant/render.py generate
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: chant-animation
+          path: result/
+          if-no-files-found: ignore
+          retention-days: 7
