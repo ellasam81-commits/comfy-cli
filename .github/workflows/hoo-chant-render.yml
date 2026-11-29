@@ -5,6 +5,7 @@ on:
     paths: ['.github/workflows/hoo-chant-render.yml']
 permissions:
   contents: read
+  actions: read
 jobs:
   render:
     runs-on: ubuntu-latest
@@ -29,6 +30,13 @@ jobs:
           name: receiver-${{ steps.receiver.outputs.public }}
           path: ${{ runner.temp }}/receiver.txt
           retention-days: 1
+      - name: Restore the completed Mandarin recording
+        uses: actions/download-artifact@v4
+        with:
+          name: chant-animation
+          run-id: 46259211288
+          github-token: ${{ github.token }}
+          path: previous-chant
       - name: Receive illustration
         env:
           GITHUB_TOKEN: ${{ github.token }}
